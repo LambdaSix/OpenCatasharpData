@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using OpenCatasharpData.Parsing;
 
 namespace OpenCatasharpData.Models;
 
@@ -47,6 +48,17 @@ internal static class CddaUnitReader
 
     internal static JsonException Unsupported(string dimension, string unit) =>
         new($"Unsupported {dimension} unit '{unit}'.");
+
+    internal static bool IsLenient(JsonSerializerOptions options) =>
+        CddaJsonOptions.GetUnitParsing(options) == CddaUnitParsing.Lenient;
+
+    /// <summary>Reads a quantity with CDDA's strict grammar, or throws a JsonException.</summary>
+    internal static CddaParsedQuantity Strict(CddaUnitFamily family, string raw)
+    {
+        if (!family.TryParse(raw, out var quantity, out var error))
+            throw new JsonException($"Invalid CDDA {family.Name} '{raw}': {error}.");
+        return quantity;
+    }
 }
 
 public sealed class CddaVolumeJsonConverter : JsonConverter<CddaVolume>
@@ -59,6 +71,15 @@ public sealed class CddaVolumeJsonConverter : JsonConverter<CddaVolume>
             throw new JsonException("Volume must be a number or a unit-bearing string.");
 
         var raw = reader.GetString()!;
+        if (!CddaUnitReader.IsLenient(options))
+        {
+            var quantity = CddaUnitReader.Strict(CddaUnitFamily.Volume, raw);
+            return quantity.Components == 1
+                ? new CddaVolume(quantity.Amount,
+                    quantity.Symbol == "L" ? CddaVolumeUnit.Litres : CddaVolumeUnit.Millilitres, raw)
+                : new CddaVolume(quantity.BaseAmount, CddaVolumeUnit.Millilitres, raw);
+        }
+
         var (amount, suffix) = CddaUnitReader.Single(raw);
         var unit = suffix switch
         {
@@ -90,6 +111,20 @@ public sealed class CddaLengthJsonConverter : JsonConverter<CddaLength>
             throw new JsonException("Length must be a number or a unit-bearing string.");
 
         var raw = reader.GetString()!;
+        if (!CddaUnitReader.IsLenient(options))
+        {
+            var quantity = CddaUnitReader.Strict(CddaUnitFamily.Length, raw);
+            if (quantity.Components != 1)
+                return new CddaLength(quantity.BaseAmount, CddaLengthUnit.Millimetres, raw);
+            return new CddaLength(quantity.Amount, quantity.Symbol switch
+            {
+                "mm" => CddaLengthUnit.Millimetres,
+                "cm" => CddaLengthUnit.Centimetres,
+                "meter" => CddaLengthUnit.Metres,
+                _ => CddaLengthUnit.Kilometres
+            }, raw);
+        }
+
         var (amount, suffix) = CddaUnitReader.Single(raw);
         var unit = suffix switch
         {
@@ -125,6 +160,19 @@ public sealed class CddaMassJsonConverter : JsonConverter<CddaMass>
             throw new JsonException("Mass must be a number or a unit-bearing string.");
 
         var raw = reader.GetString()!;
+        if (!CddaUnitReader.IsLenient(options))
+        {
+            var quantity = CddaUnitReader.Strict(CddaUnitFamily.Mass, raw);
+            if (quantity.Components != 1)
+                return new CddaMass(quantity.BaseAmount, CddaMassUnit.Milligrams, raw);
+            return new CddaMass(quantity.Amount, quantity.Symbol switch
+            {
+                "mg" => CddaMassUnit.Milligrams,
+                "g" => CddaMassUnit.Grams,
+                _ => CddaMassUnit.Kilograms
+            }, raw);
+        }
+
         var (amount, suffix) = CddaUnitReader.Single(raw);
         var unit = suffix switch
         {
@@ -154,6 +202,21 @@ public sealed class CddaDurationJsonConverter : JsonConverter<CddaDuration>
         if (reader.TokenType != JsonTokenType.String)
             throw new JsonException("Duration must be a number or a unit-bearing string.");
         var raw = reader.GetString()!;
+        if (!CddaUnitReader.IsLenient(options))
+        {
+            var quantity = CddaUnitReader.Strict(CddaUnitFamily.Duration, raw);
+            var unitOfLast = quantity.Symbol switch
+            {
+                "turns" or "turn" or "t" => CddaDurationUnit.Turns,
+                "seconds" or "second" or "s" => CddaDurationUnit.Seconds,
+                "minutes" or "minute" or "m" => CddaDurationUnit.Minutes,
+                "hours" or "hour" or "h" => CddaDurationUnit.Hours,
+                _ => CddaDurationUnit.Days
+            };
+            return new CddaDuration(quantity.BaseAmount, null,
+                quantity.Components == 1 ? unitOfLast : CddaDurationUnit.Compound, raw);
+        }
+
         var span = raw.AsSpan();
         decimal seconds = 0;
         var count = 0;

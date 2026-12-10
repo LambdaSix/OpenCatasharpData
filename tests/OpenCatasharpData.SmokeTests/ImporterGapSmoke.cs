@@ -15,8 +15,10 @@ internal static class ImporterGapSmoke
         PatchesOnUnsetMembersUseCddaDefaults();
         DeleteMatchesKeyedListsById();
         ExtendMergesRotSpawn();
+        UnitParsingIsStrictByDefault();
         SingleObjectMaterialIsAPortionMap();
         PatchArithmeticMatchesCdda();
+        JsonOptionsArePublic();
         Console.WriteLine("Importer gap tests passed.");
     }
 
@@ -213,6 +215,35 @@ internal static class ImporterGapSmoke
             "extend on an object CDDA cannot extend is reported clearly");
     }
 
+    private static void UnitParsingIsStrictByDefault()
+    {
+        var compound = JsonSerializer.Deserialize<CddaMass>("\"1 kg 500 g\"");
+        Check(compound.Milligrams == 1_500_000m && JsonSerializer.Deserialize<CddaMass>("\"500g\"").Grams == 500m,
+            "Compound and unspaced integer quantities are accepted");
+        Check(JsonSerializer.Deserialize<CddaLength>("\"2 meter\"").Millimetres == 2000m &&
+            JsonSerializer.Deserialize<CddaDuration>("\"+1 day -23 hours 50m\"").Seconds == 6600m &&
+            JsonSerializer.Deserialize<CddaTemperature>("\"-23 C\"").Celsius == -23m,
+            "CDDA unit symbols parse in strict mode");
+
+        string[] rejectedMass = ["\"1.5 kg\"", "\"1 KG\"", "\"1 gram\"", "\"5\""];
+        Check(rejectedMass.All(Rejects<CddaMass>) && Rejects<CddaVolume>("\"250 ML\"") &&
+            Rejects<CddaLength>("\"15 m\"") && Rejects<CddaEnergy>("\"1 Wh\"") &&
+            Rejects<CddaDuration>("\"1.5 h\""),
+            "Decimals, wrong case and symbols CDDA lacks are rejected");
+
+        var lenient = CddaJsonOptions.Lenient;
+        Check(JsonSerializer.Deserialize<CddaMass>("\"1.5 kg\"", lenient).Grams == 1500m &&
+            JsonSerializer.Deserialize<CddaVolume>("\"250 ML\"", lenient).Millilitres == 250m,
+            "Lenient parsing is an explicit opt-in");
+
+        const string item = """{"type":"ITEM","id":"mug","weight":"1.5 kg"}""";
+        var rejected = false;
+        try { CddaRecordParser.Default.Parse(item); }
+        catch (JsonException) { rejected = true; }
+        Check(((ItemDefinition)CddaRecordParser.Create(lenient).Parse(item)).Weight?.Grams == 1500m && rejected,
+            "The default parser is strict and a lenient parser can be built");
+    }
+
     private static void SingleObjectMaterialIsAPortionMap()
     {
         // From pinned data/json/items/fluff.json.
@@ -277,6 +308,18 @@ internal static class ImporterGapSmoke
         }).Resolve(sources);
         Check(typed.FindById("scaled")?.Definition.ComestibleData?.SleepinessModifier == 7m && !typed.Diagnostics.Any(),
             "Callers can supply a member's numeric type");
+    }
+
+    private static void JsonOptionsArePublic()
+    {
+        using var document = JsonDocument.Parse("/* comment */ [1, 2,]", CddaJsonOptions.DocumentOptions);
+        Check(document.RootElement.GetArrayLength() == 2, "Document options allow comments and trailing commas");
+        Check(CddaJsonOptions.Default.IsReadOnly && !CddaJsonOptions.Create().IsReadOnly &&
+            CddaJsonOptions.GetUnitParsing(CddaJsonOptions.Default) == CddaUnitParsing.Strict &&
+            CddaJsonOptions.GetUnitParsing(CddaJsonOptions.Create(CddaUnitParsing.Lenient)) == CddaUnitParsing.Lenient,
+            "Serializer options are exposed read-only, with mutable copies on request");
+        Check(JsonSerializer.Deserialize<List<int>>("[1, /* c */ 2,]", CddaJsonOptions.Default)?.Count == 2,
+            "Serializer options match the library's JSON leniency");
     }
 
     private static CddaSourceRecord Record(string json) => CddaSourceLoader.ParseRecord(json);

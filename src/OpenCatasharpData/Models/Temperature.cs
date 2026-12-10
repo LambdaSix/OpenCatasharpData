@@ -95,6 +95,8 @@ public sealed class CddaTemperatureJsonConverter : JsonConverter<CddaTemperature
             throw new JsonException("Temperature must be a number or a unit-bearing string.");
 
         var original = reader.GetString()!;
+        if (!CddaUnitReader.IsLenient(options)) return ReadStrict(original);
+
         var match = Expression.Match(original);
         if (!match.Success ||
             !decimal.TryParse(match.Groups[1].Value, NumberStyles.Float,
@@ -115,6 +117,23 @@ public sealed class CddaTemperatureJsonConverter : JsonConverter<CddaTemperature
             var suffix => throw new JsonException($"Unsupported temperature unit '{suffix}'.")
         };
         return new CddaTemperature(amount, unit, original);
+    }
+
+    // CDDA reads a string ending in a digit as legacy kelvin, otherwise as a sum of C and mC.
+    private static CddaTemperature ReadStrict(string original)
+    {
+        if (original.Length > 0 && char.IsAsciiDigit(original[^1]))
+        {
+            if (!decimal.TryParse(original, NumberStyles.Float, CultureInfo.InvariantCulture, out var kelvin))
+                throw new JsonException($"Invalid CDDA kelvin temperature '{original}'.");
+            return new CddaTemperature(kelvin, CddaTemperatureUnit.Kelvin, original);
+        }
+
+        var quantity = CddaUnitReader.Strict(CddaUnitFamily.TemperatureDelta, original);
+        if (quantity.Components != 1)
+            return new CddaTemperature(quantity.BaseAmount, CddaTemperatureUnit.MilliCelsius, original);
+        return new CddaTemperature(quantity.Amount,
+            quantity.Symbol == "C" ? CddaTemperatureUnit.Celsius : CddaTemperatureUnit.MilliCelsius, original);
     }
 
     public override void Write(Utf8JsonWriter writer,

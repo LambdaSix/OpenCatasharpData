@@ -39,24 +39,27 @@ public sealed class JsonDefinitionHandler<TDefinition> : ICddaDefinitionHandler
 /// </summary>
 public sealed class CddaRecordParser
 {
-    internal static readonly JsonDocumentOptions DocumentOptions = new()
-    {
-        AllowTrailingCommas = true,
-        CommentHandling = JsonCommentHandling.Skip
-    };
+    internal static JsonDocumentOptions DocumentOptions => CddaJsonOptions.DocumentOptions;
 
-    internal static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        AllowTrailingCommas = true,
-        ReadCommentHandling = JsonCommentHandling.Skip
-    };
+    internal static JsonSerializerOptions JsonOptions => CddaJsonOptions.Default;
 
     private readonly IReadOnlyList<ICddaDefinitionHandler> _handlers;
+    private readonly JsonSerializerOptions _fallbackOptions;
 
-    public CddaRecordParser(IEnumerable<ICddaDefinitionHandler> handlers)
+    /// <param name="handlers">Handlers tried in order; the first match deserializes the record.</param>
+    /// <param name="options">Options for records no handler claims; defaults to <see cref="CddaJsonOptions.Default"/>.</param>
+    public CddaRecordParser(IEnumerable<ICddaDefinitionHandler> handlers, JsonSerializerOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(handlers);
         _handlers = handlers.ToArray();
+        _fallbackOptions = options ?? JsonOptions;
+    }
+
+    /// <summary>A parser with the built-in handlers, all using <paramref name="options"/>.</summary>
+    public static CddaRecordParser Create(JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return new CddaRecordParser(CddaDefaultHandlers.Create(options: options), options);
     }
 
     public static CddaRecordParser Default { get; } = new(CddaDefaultHandlers.Create());
@@ -90,7 +93,7 @@ public sealed class CddaRecordParser
             break;
         }
 
-        definition ??= record.Deserialize<UnknownDefinition>(JsonOptions)
+        definition ??= record.Deserialize<UnknownDefinition>(_fallbackOptions)
             ?? throw new JsonException("Could not deserialize unknown definition.");
 
         // Populate once, while JSON is being parsed, not on DTO property access.
@@ -205,39 +208,46 @@ public sealed class CddaItemCompositionHandler : ICddaDefinitionHandler
 /// <summary>Built-in record and subtype parser registries.</summary>
 public static class CddaDefaultHandlers
 {
-    public static IReadOnlyList<ICddaItemSubtypeHandler> CreateItemSubtypeHandlers() =>
+    /// <summary>The built-in ITEM subtype handlers.</summary>
+    /// <param name="options">Serializer options; defaults to <see cref="CddaJsonOptions.Default"/>.</param>
+    public static IReadOnlyList<ICddaItemSubtypeHandler> CreateItemSubtypeHandlers(
+        JsonSerializerOptions? options = null) =>
     [
-        new JsonItemSubtypeHandler<ArmorData>("ARMOR"),
-        new JsonItemSubtypeHandler<ComestibleData>("COMESTIBLE"),
-        new JsonItemSubtypeHandler<ToolData>("TOOL"),
-        new JsonItemSubtypeHandler<GunData>("GUN"),
-        new JsonItemSubtypeHandler<AmmoData>("AMMO"),
-        new JsonItemSubtypeHandler<MagazineData>("MAGAZINE"),
-        new JsonItemSubtypeHandler<BookData>("BOOK"),
-        new JsonItemSubtypeHandler<GunModData>("GUNMOD"),
-        new JsonItemSubtypeHandler<BionicItemData>("BIONIC_ITEM"),
-        new JsonItemSubtypeHandler<SeedData>("SEED"),
-        new JsonItemSubtypeHandler<BrewableData>("BREWABLE"),
-        new JsonItemSubtypeHandler<CompostableData>("COMPOSTABLE"),
-        new JsonItemSubtypeHandler<MillingData>("MILLING"),
-        new JsonItemSubtypeHandler<EngineData>("ENGINE"),
-        new JsonItemSubtypeHandler<WheelData>("WHEEL"),
-        new JsonItemSubtypeHandler<PetArmorData>("PET_ARMOR"),
-        new JsonItemSubtypeHandler<ToolModData>("TOOLMOD"),
-        new JsonItemSubtypeHandler<ArtifactData>("ARTIFACT")
+        new JsonItemSubtypeHandler<ArmorData>("ARMOR", options),
+        new JsonItemSubtypeHandler<ComestibleData>("COMESTIBLE", options),
+        new JsonItemSubtypeHandler<ToolData>("TOOL", options),
+        new JsonItemSubtypeHandler<GunData>("GUN", options),
+        new JsonItemSubtypeHandler<AmmoData>("AMMO", options),
+        new JsonItemSubtypeHandler<MagazineData>("MAGAZINE", options),
+        new JsonItemSubtypeHandler<BookData>("BOOK", options),
+        new JsonItemSubtypeHandler<GunModData>("GUNMOD", options),
+        new JsonItemSubtypeHandler<BionicItemData>("BIONIC_ITEM", options),
+        new JsonItemSubtypeHandler<SeedData>("SEED", options),
+        new JsonItemSubtypeHandler<BrewableData>("BREWABLE", options),
+        new JsonItemSubtypeHandler<CompostableData>("COMPOSTABLE", options),
+        new JsonItemSubtypeHandler<MillingData>("MILLING", options),
+        new JsonItemSubtypeHandler<EngineData>("ENGINE", options),
+        new JsonItemSubtypeHandler<WheelData>("WHEEL", options),
+        new JsonItemSubtypeHandler<PetArmorData>("PET_ARMOR", options),
+        new JsonItemSubtypeHandler<ToolModData>("TOOLMOD", options),
+        new JsonItemSubtypeHandler<ArtifactData>("ARTIFACT", options)
     ];
 
+    /// <summary>The built-in record handlers.</summary>
+    /// <param name="itemHandlers">ITEM subtype handlers; defaults to <see cref="CreateItemSubtypeHandlers"/>.</param>
+    /// <param name="options">Serializer options; defaults to <see cref="CddaJsonOptions.Default"/>.</param>
     public static IReadOnlyList<ICddaDefinitionHandler> Create(
-        IEnumerable<ICddaItemSubtypeHandler>? itemHandlers = null) =>
+        IEnumerable<ICddaItemSubtypeHandler>? itemHandlers = null,
+        JsonSerializerOptions? options = null) =>
     [
-        new CddaItemCompositionHandler(itemHandlers ?? CreateItemSubtypeHandlers()),
-        new JsonDefinitionHandler<SkillDefinition>(record => TypeIs(record, "skill")),
-        new JsonDefinitionHandler<MaterialDefinition>(record => TypeIs(record, "material")),
-        new JsonDefinitionHandler<ItemCategoryDefinition>(record => TypeIs(record, "ITEM_CATEGORY")),
-        new JsonDefinitionHandler<AmmunitionTypeDefinition>(record => TypeIs(record, "ammunition_type")),
-        new JsonDefinitionHandler<RecipeDefinition>(record => TypeIs(record, "recipe")),
-        new JsonDefinitionHandler<AmmoEffectDefinition>(record => TypeIs(record, "ammo_effect")),
-        new JsonDefinitionHandler<MonsterDefinition>(record => TypeIs(record, "MONSTER"))
+        new CddaItemCompositionHandler(itemHandlers ?? CreateItemSubtypeHandlers(options), options),
+        new JsonDefinitionHandler<SkillDefinition>(record => TypeIs(record, "skill"), options),
+        new JsonDefinitionHandler<MaterialDefinition>(record => TypeIs(record, "material"), options),
+        new JsonDefinitionHandler<ItemCategoryDefinition>(record => TypeIs(record, "ITEM_CATEGORY"), options),
+        new JsonDefinitionHandler<AmmunitionTypeDefinition>(record => TypeIs(record, "ammunition_type"), options),
+        new JsonDefinitionHandler<RecipeDefinition>(record => TypeIs(record, "recipe"), options),
+        new JsonDefinitionHandler<AmmoEffectDefinition>(record => TypeIs(record, "ammo_effect"), options),
+        new JsonDefinitionHandler<MonsterDefinition>(record => TypeIs(record, "MONSTER"), options)
     ];
 
     public static bool TypeIs(JsonElement record, string type) =>
