@@ -400,6 +400,7 @@ AdditionalSubtypeSmoke.Run();
 SupplementaryFieldsSmoke.Run();
 AmmoEffectSmoke.Run();
 await ResolutionSmoke.RunAsync();
+ImporterGapSmoke.Run();
 
 Console.WriteLine("OpenCatasharpData smoke tests passed.");
 
