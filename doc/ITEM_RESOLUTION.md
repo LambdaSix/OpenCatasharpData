@@ -92,11 +92,13 @@ source record, the member path and a message:
 ## Inheritance rules
 
 The rules follow the pinned CDDA loader (generic_factory.h, units.h,
-item_factory.cpp, damage.cpp, itype.cpp):
+item_factory.cpp, damage.cpp, itype.cpp, material.cpp):
 
 - copy-from with abstract or concrete parents and chained inheritance.
-  Missing fields inherit from the parent; explicit child fields replace them,
-  and relative/proportional for a member the child sets itself are ignored.
+  Missing fields inherit from the parent; explicit child fields replace them.
+  relative, proportional, extend and delete for a member the child sets itself
+  are ignored, as in CDDA, and each is reported as a warning on that member.
+  The armor members below are the exception.
 - The child's declared subtypes is **not** inherited as a declared list, but
   the effective subtype slots are inherited so composed components still load.
 - relative and proportional need a copy-from parent. When both name the same
@@ -120,11 +122,56 @@ item_factory.cpp, damage.cpp, itype.cpp):
   constant_armor_multiplier is not added, as in CDDA. A type the parent lacks
   adds nothing (warning).
 - **Members the parent does not set.** CDDA applies relative and proportional
-  to the member's default value. The resolver does the same where the default
-  is known (for ITEM: price, price_postapoc, weight, volume, dispersion, fun,
-  healthy, calories, quench, range, recoil, encumbrance, and melee damage, whose
-  types default to 0). For other members it reports a warning and leaves the
-  member unset.
+  to the value the root record was given. A member read without a default is
+  value-initialised (0), not set to the C++ field's initialiser. The resolver
+  uses these defaults:
+  - ITEM: price 0 cent, price_postapoc -1 cent, weight, volume and melee damage
+    types 0; to_hit -2; handling -1; monotony_penalty -1; blackpowder_tolerance
+    8; reload and reload_time 100; insulation 1.0; 0 for addiction_potential,
+    calories, capacity, chapters, charges, charges_per_use, dispersion,
+    durability, environmental_protection(_with_filter), fun, healthy,
+    initial_charges, intelligence, light, material_thickness, max_charges,
+    min_strength/dexterity/intelligence/perception, parasites, quench, range,
+    recoil, shot_spread, solar_efficiency, stack_size, stim and warmth.
+  - material: 0 for freezing_point, latent_heat, repair_difficulty,
+    sheet_thickness and the two specific heats.
+
+  count, loudness and sight_dispersion are left out because their defaults
+  differ between item slots (ammo count 1, magazine count 0; ammo loudness -1,
+  gun 0; gun sight_dispersion 30, gunmod -1). max_encumbrance is not read by
+  CDDA's item loader. For these and any other member the resolver reports a
+  warning and leaves the member unset.
+- **wind_resist** on a material is an optional value in CDDA, which has no
+  relative or proportional. CDDA reports the directive and keeps the inherited
+  value; so does the resolver, with a warning.
+- **Armor slot.** A record that lists ARMOR in its own subtypes reads these
+  members with the armor slot's rules instead of the generic ones:
+  - An item-level covers (a string or a list) replaces the covers of every
+    armor portion of that record, inherited or its own. It is kept on the
+    record but not inherited: a child gets the portions it was applied to.
+  - material_thickness, environmental_protection and
+    environmental_protection_with_filter are item-level values that CDDA copies
+    into every portion. relative and then proportional both apply on top of the
+    value the record sets or inherits (0 when neither does), even when the record
+    sets the member itself. Protections are ints, truncated after each step;
+    thickness is a float. A proportional factor is not checked.
+  - relative and proportional encumbrance (numbers) change every portion's
+    encumbrance and, for an `[encumbrance, max]` pair, its fixed maximum. Each
+    value above 0 is added to, then multiplied, in single precision, truncated to
+    an int after each step, and clamped at 0; values of 0 or less are left
+    alone. No item-level encumbrance is written. Applied patches name the
+    portion, e.g. `armor[0].encumbrance[1]`.
+  - extend or delete on the three item-level values or on armor is an error.
+    relative or proportional on armor is a warning and leaves the portions
+    unchanged. extend or delete on encumbrance, and a non-number encumbrance
+    patch, are ignored with a warning.
+  - When the parent has no armor data (its subtypes lack ARMOR), CDDA builds
+    the slot as if there were no copy-from, so any directive on armor or the
+    three item-level values is an error.
+
+  CDDA only reads a slot for the subtypes the record lists itself. A record
+  that does not list ARMOR gets a warning for relative, proportional, extend or
+  delete on encumbrance or armor, which are ignored.
 - **proportional factors** of 0 or less, or exactly 1, are reported and leave
   the value unchanged, as CDDA does.
 - **Keyed lists** (qualities, charged_qualities, material, min_skills, vitamins)
@@ -163,6 +210,11 @@ each member:
   patches need CDDA's damage-type registry; patches that depend on it are errors.
 - Bound checks that some C++ readers apply after a patch (e.g. not-negative
   values) are not applied.
+- CDDA reads a subtype's members (warmth, damage, calories, ...) only when the
+  record lists that subtype in its own subtypes, and rejects any directive on a
+  slot member when the parent lacks that slot. Apart from the armor rules above,
+  the resolver patches slot members whatever the record lists. Pinned data
+  always repeats subtypes on records that change slot members.
 - This layer does not apply game-side defaults to members nobody patches, or
   validate that the resulting content has equivalent gameplay semantics to CDDA.
 - Unmodelled leaf properties survive in the effective JSON and extension data.

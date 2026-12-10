@@ -16,7 +16,7 @@ internal sealed class CddaPatchException(string path, string message) : Exceptio
 /// inherited JSON, following CDDA's loader rules for each kind of member. Works on deep-cloned
 /// nodes only.
 /// </summary>
-internal sealed class CddaJsonPatch
+internal sealed partial class CddaJsonPatch
 {
     private static readonly string[] AggregateDamageKeys = ["all", "physical", "non_physical"];
 
@@ -72,11 +72,32 @@ internal sealed class CddaJsonPatch
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
+        var readsArmor = ReadsArmorSlot(child);
         foreach (var name in members)
         {
+            if (SkipsForArmorSlot(name, readsArmor, proportional?.ContainsKey(name) == true ? "proportional" : "relative"))
+                continue;
+
             // CDDA reads an explicit value first and then skips both directives for that member.
-            if (child.ContainsKey(name)) continue;
+            if (child.ContainsKey(name))
+            {
+                var ignored = (relative?.ContainsKey(name) == true, proportional?.ContainsKey(name) == true) switch
+                {
+                    (true, true) => "'relative' and 'proportional' are",
+                    (false, true) => "'proportional' is",
+                    _ => "'relative' is"
+                };
+                Warn(name, $"{ignored} ignored because the record sets '{name}' itself, as in CDDA.");
+                continue;
+            }
             RejectMandatory(name, proportional?.ContainsKey(name) == true ? "proportional" : "relative");
+
+            if (_profile.UnpatchableMembers.Contains(name))
+            {
+                Warn(name, "CDDA stores this member as an optional value, which relative and proportional " +
+                           "cannot change; it reports the directive and leaves the value unchanged.");
+                continue;
+            }
 
             if (proportional is not null && proportional.TryGetPropertyValue(name, out var factor))
             {
@@ -98,8 +119,10 @@ internal sealed class CddaJsonPatch
         var patch = DirectiveObject(child, directive);
         if (patch is null) return;
 
+        var readsArmor = ReadsArmorSlot(child);
         foreach (var (name, value) in patch)
         {
+            if (SkipsForArmorSlot(name, readsArmor, directive)) continue;
             if (child.ContainsKey(name))
             {
                 Warn(name, $"'{directive}' is ignored because the record sets '{name}' itself, as in CDDA.");

@@ -97,6 +97,7 @@ internal sealed class CddaInheritanceEngine
                 return Fail(source, "", "A record must be a JSON object.");
 
             JsonObject effective;
+            var parentHasArmor = false;
             if (source.CopyFrom is { Length: > 0 } parentId)
             {
                 if (!_byKey.TryGetValue(parentId, out var parents))
@@ -106,6 +107,9 @@ internal sealed class CddaInheritanceEngine
                     return Fail(source, "copy-from", $"Copy-from parent '{parentId}' could not be resolved.");
 
                 effective = (JsonObject)parent.Effective.DeepClone();
+                foreach (var member in _profile.RecordLocalMembers)
+                    effective.Remove(member);
+                parentHasArmor = HasSubtype(parent.Effective, CddaJsonPatch.ArmorSubtype);
                 patch.ApplyArithmetic(effective, child);
             }
             else
@@ -137,6 +141,8 @@ internal sealed class CddaInheritanceEngine
                     effective["subtypes"] = new JsonArray(subtypes.Select(name => (JsonNode)JsonValue.Create(name)!).ToArray());
             }
 
+            if (_profile.ReadsArmorSlot)
+                patch.ApplyArmorSlot(effective, child, parentHasArmor);
             patch.ApplyContainers(effective, child, delete: false);
             patch.ApplyContainers(effective, child, delete: true);
 
@@ -161,6 +167,9 @@ internal sealed class CddaInheritanceEngine
         Diagnostics.Add(new CddaResolutionDiagnostic(CddaResolutionSeverity.Error, source, path, message));
         return new Outcome(null);
     }
+
+    internal static bool HasSubtype(JsonObject record, string subtype) =>
+        ReadStrings(record, "subtypes")?.Contains(subtype, StringComparer.Ordinal) == true;
 
     internal static List<string>? ReadStrings(JsonObject record, string name) =>
         record[name] switch

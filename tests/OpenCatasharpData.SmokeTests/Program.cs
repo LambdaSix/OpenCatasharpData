@@ -401,6 +401,7 @@ SupplementaryFieldsSmoke.Run();
 AmmoEffectSmoke.Run();
 await ResolutionSmoke.RunAsync();
 ImporterGapSmoke.Run();
+ResolverGapSmoke.Run();
 
 Console.WriteLine("OpenCatasharpData smoke tests passed.");
 
