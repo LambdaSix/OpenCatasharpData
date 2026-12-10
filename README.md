@@ -455,6 +455,9 @@ They apply copy-from with CDDA's relative, proportional, extend and delete rules
 abstract templates and chained inheritance. Each chain resolves independently:
 missing parents, cycles, ambiguous identities and patches CDDA rejects become
 per-record diagnostics instead of silently losing data or failing the whole set.
+The armor slot's own patch rules (item-level covers, thickness, protections and
+portion encumbrance) are applied too, and a relative or proportional that the
+record's own value overrides is reported as a warning.
 
 The existing raw CddaJsonLoader APIs remain unchanged. See
 [source-resolution documentation](doc/ITEM_RESOLUTION.md) for API examples,

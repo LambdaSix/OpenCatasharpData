@@ -33,8 +33,11 @@ internal sealed class CddaInheritanceProfile
         IReadOnlySet<string> meleeDamageMembers,
         IReadOnlySet<string> mergeOnExtendMembers,
         IReadOnlySet<string> mapMembers,
+        IReadOnlySet<string> recordLocalMembers,
+        IReadOnlySet<string> unpatchableMembers,
         bool strictObjectContainers,
-        bool accumulatesSubtypes)
+        bool accumulatesSubtypes,
+        bool readsArmorSlot)
     {
         RecordTypes = recordTypes;
         _numericKinds = numericKinds;
@@ -44,8 +47,11 @@ internal sealed class CddaInheritanceProfile
         MeleeDamageMembers = meleeDamageMembers;
         MergeOnExtendMembers = mergeOnExtendMembers;
         MapMembers = mapMembers;
+        RecordLocalMembers = recordLocalMembers;
+        UnpatchableMembers = unpatchableMembers;
         StrictObjectContainers = strictObjectContainers;
         AccumulatesSubtypes = accumulatesSubtypes;
+        ReadsArmorSlot = readsArmorSlot;
     }
 
     /// <summary>Record "type" values resolved together, compared case-insensitively.</summary>
@@ -65,11 +71,20 @@ internal sealed class CddaInheritanceProfile
     /// <summary>Objects CDDA stores as string-keyed maps: extend adds keys, delete removes them.</summary>
     public IReadOnlySet<string> MapMembers { get; }
 
+    /// <summary>Members CDDA reads for the declaring record only, so copy-from does not pass them on.</summary>
+    public IReadOnlySet<string> RecordLocalMembers { get; }
+
+    /// <summary>Members whose C++ type has no relative or proportional, which CDDA reports and skips.</summary>
+    public IReadOnlySet<string> UnpatchableMembers { get; }
+
     /// <summary>When true, extend or delete on any other object member is an error, as in CDDA.</summary>
     public bool StrictObjectContainers { get; }
 
     /// <summary>ITEM only: inherited subtypes are kept and the child's are added.</summary>
     public bool AccumulatesSubtypes { get; }
+
+    /// <summary>ITEM only: records that list ARMOR patch the armor slot with its own rules.</summary>
+    public bool ReadsArmorSlot { get; }
 
     public CddaNumericKind? NumericKindOf(string path, CddaResolverOptions options) =>
         options.NumericKinds.TryGetValue(path, out var custom) ? custom :
@@ -98,20 +113,51 @@ internal sealed class CddaInheritanceProfile
             "shot_spread", "sight_dispersion", "stack_size", "stim", "to_hit", "warmth")
             .Concat(Kinds(CddaNumericKind.Real, "insulation", "material_thickness", "solar_efficiency"))
             .ToDictionary(StringComparer.Ordinal),
+        // Members read without a default are value-initialised (0) on a record without copy-from.
+        // count, loudness and sight_dispersion are left out: their defaults differ between slots.
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            ["addiction_potential"] = "0",
+            ["blackpowder_tolerance"] = "8",
             ["calories"] = "0",
+            ["capacity"] = "0",
+            ["chapters"] = "0",
+            ["charges"] = "0",
+            ["charges_per_use"] = "0",
             ["dispersion"] = "0",
-            ["encumbrance"] = "0",
+            ["durability"] = "0",
+            ["environmental_protection"] = "0",
+            ["environmental_protection_with_filter"] = "0",
             ["fun"] = "0",
+            ["handling"] = "-1",
             ["healthy"] = "0",
+            ["initial_charges"] = "0",
+            ["insulation"] = "1.0",
+            ["intelligence"] = "0",
+            ["light"] = "0",
+            ["material_thickness"] = "0",
+            ["max_charges"] = "0",
             ["melee_damage"] = "{}",
+            ["min_dexterity"] = "0",
+            ["min_intelligence"] = "0",
+            ["min_perception"] = "0",
+            ["min_strength"] = "0",
+            ["monotony_penalty"] = "-1",
+            ["parasites"] = "0",
             ["price"] = "\"0 cent\"",
             ["price_postapoc"] = "\"-1 cent\"",
             ["quench"] = "0",
             ["range"] = "0",
             ["recoil"] = "0",
+            ["reload"] = "100",
+            ["reload_time"] = "100",
+            ["shot_spread"] = "0",
+            ["solar_efficiency"] = "0",
+            ["stack_size"] = "0",
+            ["stim"] = "0",
+            ["to_hit"] = "-2",
             ["volume"] = "\"0 ml\"",
+            ["warmth"] = "0",
             ["weight"] = "\"0 mg\""
         },
         new Dictionary<string, CddaKeyedListKind>(StringComparer.Ordinal)
@@ -126,8 +172,11 @@ internal sealed class CddaInheritanceProfile
         Set("melee_damage"),
         Set("rot_spawn"),
         Set("properties", "variables"),
+        Set("covers"),
+        Set(),
         strictObjectContainers: true,
-        accumulatesSubtypes: true);
+        accumulatesSubtypes: true,
+        readsArmorSlot: true);
 
     public static CddaInheritanceProfile Material { get; } = new(
         ["material"],
@@ -136,7 +185,16 @@ internal sealed class CddaInheritanceProfile
                 "freezing_point", "latent_heat", "sheet_thickness",
                 "specific_heat_liquid", "specific_heat_solid"))
             .ToDictionary(StringComparer.Ordinal),
-        new Dictionary<string, string>(StringComparer.Ordinal),
+        // Read without a default, so a record without copy-from gets 0, not the C++ initialiser.
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["freezing_point"] = "0",
+            ["latent_heat"] = "0",
+            ["repair_difficulty"] = "0",
+            ["sheet_thickness"] = "0",
+            ["specific_heat_liquid"] = "0",
+            ["specific_heat_solid"] = "0"
+        },
         new Dictionary<string, CddaKeyedListKind>(StringComparer.Ordinal)
         {
             ["vitamins"] = CddaKeyedListKind.Weighted
@@ -145,8 +203,11 @@ internal sealed class CddaInheritanceProfile
         Set(),
         Set(),
         Set(),
+        Set(),
+        Set("wind_resist"),
         strictObjectContainers: true,
-        accumulatesSubtypes: false);
+        accumulatesSubtypes: false,
+        readsArmorSlot: false);
 
     /// <summary>A profile with no member knowledge, for record types without a built-in one.</summary>
     public static CddaInheritanceProfile Generic(IReadOnlyCollection<string> recordTypes) => new(
@@ -154,9 +215,10 @@ internal sealed class CddaInheritanceProfile
         new Dictionary<string, CddaNumericKind>(StringComparer.Ordinal),
         new Dictionary<string, string>(StringComparer.Ordinal),
         new Dictionary<string, CddaKeyedListKind>(StringComparer.Ordinal),
-        Set(), Set(), Set(), Set(),
+        Set(), Set(), Set(), Set(), Set(), Set(),
         strictObjectContainers: false,
-        accumulatesSubtypes: false);
+        accumulatesSubtypes: false,
+        readsArmorSlot: false);
 
     public static CddaInheritanceProfile For(string type) =>
         Item.Handles(type) ? Item :
