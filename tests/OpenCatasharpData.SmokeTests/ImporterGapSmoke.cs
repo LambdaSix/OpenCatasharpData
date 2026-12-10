@@ -15,6 +15,7 @@ internal static class ImporterGapSmoke
         PatchesOnUnsetMembersUseCddaDefaults();
         DeleteMatchesKeyedListsById();
         ExtendMergesRotSpawn();
+        SingleObjectMaterialIsAPortionMap();
         PatchArithmeticMatchesCdda();
         Console.WriteLine("Importer gap tests passed.");
     }
@@ -210,6 +211,26 @@ internal static class ImporterGapSmoke
             "extend rot_spawn can replace the monster");
         Check(HasError(catalog.Diagnostics, "spiked", "does not support 'extend'"),
             "extend on an object CDDA cannot extend is reported clearly");
+    }
+
+    private static void SingleObjectMaterialIsAPortionMap()
+    {
+        // From pinned data/json/items/fluff.json.
+        var item = (ItemDefinition)CddaRecordParser.Default.Parse(
+            """{"type":"ITEM","id":"fluff","material":{"paper":2,"plastic":1}}""");
+        Check(item.Material?.Select(part => (part.Type, part.Portion))
+                .SequenceEqual([("paper", (decimal?)2m), ("plastic", (decimal?)1m)]) == true,
+            "A single material object maps each id to its portion");
+
+        var pairs = (ItemDefinition)CddaRecordParser.Default.Parse(
+            """{"type":"ITEM","id":"pairs","material":[["steel",3],"wood"]}""");
+        Check(pairs.Material?[0].Type == "steel" && pairs.Material[0].Portion == 3m && pairs.Material[1].Type == "wood",
+            "Material [id, portion] pairs are read");
+
+        var rejected = false;
+        try { CddaRecordParser.Default.Parse("""{"type":"ITEM","id":"x","material":{"type":"steel","portion":1}}"""); }
+        catch (JsonException) { rejected = true; }
+        Check(rejected, "A lone {type, portion} object is rejected, as CDDA reads it as a portion map");
     }
 
     private static void PatchArithmeticMatchesCdda()

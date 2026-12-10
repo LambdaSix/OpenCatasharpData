@@ -96,6 +96,57 @@ public sealed class CddaMaterialListConverter : JsonConverter<List<CddaMaterialP
     }
 }
 
+/// <summary>
+/// Reads an item's top-level "material" the way CDDA does: a material id, an array of
+/// ids, [id, portion] pairs or {"type": id, "portion": n} objects, or a single object
+/// mapping each material id to its portion, e.g. {"paper": 2, "plastic": 1}.
+/// </summary>
+public sealed class CddaItemMaterialListConverter : JsonConverter<List<CddaMaterialPart>>
+{
+    public override List<CddaMaterialPart>? Read(
+        ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        using var document = JsonDocument.ParseValue(ref reader);
+        var root = document.RootElement;
+        switch (root.ValueKind)
+        {
+            case JsonValueKind.Null:
+                return null;
+            case JsonValueKind.Array:
+                return root.EnumerateArray().Select(entry => ParseEntry(entry, options)).ToList();
+            case JsonValueKind.Object:
+                return root.EnumerateObject().Select(ParsePortion).ToList();
+            case JsonValueKind.String:
+                return [new CddaMaterialPart { Type = root.GetString()! }];
+            default:
+                throw new JsonException("Expected a material id, an array of materials or a material-to-portion object.");
+        }
+    }
+
+    private static CddaMaterialPart ParsePortion(JsonProperty member) =>
+        member.Value.ValueKind == JsonValueKind.Number
+            ? new CddaMaterialPart { Type = member.Name, Portion = member.Value.GetDecimal() }
+            : throw new JsonException(
+                $"Material portion for '{member.Name}' must be a number; a single object maps material ids to portions.");
+
+    private static CddaMaterialPart ParseEntry(JsonElement entry, JsonSerializerOptions options) =>
+        entry.ValueKind switch
+        {
+            JsonValueKind.String => new CddaMaterialPart { Type = entry.GetString()! },
+            JsonValueKind.Object => entry.Deserialize<CddaMaterialPart>(options)
+                ?? throw new JsonException("Invalid material object."),
+            JsonValueKind.Array when entry.GetArrayLength() == 2 &&
+                                     entry[0].ValueKind == JsonValueKind.String &&
+                                     entry[1].ValueKind == JsonValueKind.Number =>
+                new CddaMaterialPart { Type = entry[0].GetString()!, Portion = entry[1].GetDecimal() },
+            _ => throw new JsonException("Expected a material id, [id, portion] or {\"type\": id, \"portion\": n}.")
+        };
+
+    public override void Write(
+        Utf8JsonWriter writer, List<CddaMaterialPart> value, JsonSerializerOptions options) =>
+        new CddaMaterialListConverter().Write(writer, value, options);
+}
+
 /// <summary>Reads a string or a JSON array of strings into an eager list.</summary>
 public sealed class CddaStringListConverter : JsonConverter<List<string>>
 {
