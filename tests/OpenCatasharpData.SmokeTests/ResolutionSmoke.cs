@@ -135,19 +135,19 @@ internal static class ResolutionSmoke
             [
                 CddaSourceLoader.ParseRecord("""{"type":"ITEM","id":"duplicate"}"""),
                 CddaSourceLoader.ParseRecord("""{"type":"ITEM","abstract":"duplicate"}""")
-            ], "Duplicate item identifier");
+            ], "Duplicate identifier");
         ExpectFailure(
             [
                 CddaSourceLoader.ParseRecord(Parent),
                 CddaSourceLoader.ParseRecord(
                     """{"type":"ITEM","id":"invalid","copy-from":"base_shell","relative":{"damage":{"damage_type":"stab","amount":1}}}""")
-            ], "String discriminator");
+            ], "has no 'stab' damage", CddaResolutionSeverity.Warning);
         ExpectFailure(
             [
                 CddaSourceLoader.ParseRecord(Parent),
                 CddaSourceLoader.ParseRecord(
                     """{"type":"ITEM","id":"invalid","copy-from":"base_shell","proportional":{"weight":{"bad":2}}}""")
-            ], "Numeric patch");
+            ], "needs an inherited object");
 
         var directory = Path.Combine(Path.GetTempPath(), "cdda-resolution-" + Guid.NewGuid().ToString("N"));
         var nested = Path.Combine(directory, "nested");
@@ -198,18 +198,16 @@ internal static class ResolutionSmoke
     }
 
     private static void ExpectFailure(
-        IEnumerable<CddaSourceRecord> source, string expectedFragment)
+        IEnumerable<CddaSourceRecord> source, string expectedFragment,
+        CddaResolutionSeverity severity = CddaResolutionSeverity.Error)
     {
-        try
-        {
-            new CddaItemResolver().Resolve(source);
-        }
-        catch (CddaResolutionException error) when (
-            error.Message.Contains(expectedFragment, StringComparison.OrdinalIgnoreCase))
-        {
+        var catalog = new CddaItemResolver().Resolve(source);
+        if (catalog.Diagnostics.Any(diagnostic => diagnostic.Severity == severity &&
+                diagnostic.Message.Contains(expectedFragment, StringComparison.OrdinalIgnoreCase)))
             return;
-        }
-        throw new InvalidOperationException($"FAILED: Expected resolution error containing '{expectedFragment}'.");
+        throw new InvalidOperationException(
+            $"FAILED: Expected {severity} diagnostic containing '{expectedFragment}', got: " +
+            string.Join(" | ", catalog.Diagnostics));
     }
 
     private static void Check(bool value, string description)

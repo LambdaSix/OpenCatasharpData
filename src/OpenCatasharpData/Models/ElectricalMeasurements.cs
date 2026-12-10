@@ -153,6 +153,19 @@ public sealed class CddaEnergyJsonConverter : JsonConverter<CddaEnergy>
             throw new JsonException("Energy must be a number or a unit-bearing string.");
 
         var original = reader.GetString()!;
+        if (!CddaUnitReader.IsLenient(options))
+        {
+            var quantity = CddaUnitReader.Strict(CddaUnitFamily.Energy, original);
+            if (quantity.Components != 1)
+                return new CddaEnergy(quantity.BaseAmount, CddaEnergyUnit.Millijoules, original);
+            return new CddaEnergy(quantity.Amount, quantity.Symbol switch
+            {
+                "mJ" => CddaEnergyUnit.Millijoules,
+                "J" => CddaEnergyUnit.Joules,
+                _ => CddaEnergyUnit.Kilojoules
+            }, original);
+        }
+
         var (amount, suffix) = CddaElectricalUnitReader.Read(original);
         var unit = suffix switch
         {
@@ -187,6 +200,19 @@ public sealed class CddaPowerJsonConverter : JsonConverter<CddaPower>
             throw new JsonException("Power must be a number or a unit-bearing string.");
 
         var original = reader.GetString()!;
+        if (!CddaUnitReader.IsLenient(options))
+        {
+            var quantity = CddaUnitReader.Strict(CddaUnitFamily.Power, original);
+            if (quantity.Components != 1)
+                return new CddaPower(quantity.BaseAmount, CddaPowerUnit.Milliwatts, original);
+            return new CddaPower(quantity.Amount, quantity.Symbol switch
+            {
+                "mW" => CddaPowerUnit.Milliwatts,
+                "W" => CddaPowerUnit.Watts,
+                _ => CddaPowerUnit.Kilowatts
+            }, original);
+        }
+
         var (amount, suffix) = CddaElectricalUnitReader.Read(original);
         var unit = suffix switch
         {

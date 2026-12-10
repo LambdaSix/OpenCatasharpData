@@ -25,7 +25,7 @@ internal static class WeaponSmoke
               "reload":200,"reload_noise":"Ping!","reload_noise_volume":4,
               "built_in_mods":["integrated_suppressor"],
               "default_mods":["red_dot_sight"],
-              "barrel_volume":"30 mL","barrel_length":"102 mm",
+              "barrel_volume":"30 ml","barrel_length":"102 mm",
               "valid_mod_locations":[["brass catcher",1],["grip",2]],
               "loudness":10
             }

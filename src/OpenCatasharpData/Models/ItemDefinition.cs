@@ -37,7 +37,7 @@ public sealed class ItemDefinition : CddaDefinition
     public CddaScalar? PostApocalypticPrice { get; set; }
 
     [JsonPropertyName("material")]
-    [JsonConverter(typeof(CddaMaterialListConverter))]
+    [JsonConverter(typeof(CddaItemMaterialListConverter))]
     public List<CddaMaterialPart>? Material { get; set; }
 
     [JsonPropertyName("flags")]

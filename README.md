@@ -26,6 +26,24 @@ Console.WriteLine($"{item.IdString}: {item.ComestibleData?.Calories}");
 
 Single-record overloads accept UTF-8 bytes and JsonElement too. Known fields are converted to typed values at deserialization time.
 
+### JSON options and unit parsing
+
+`CddaJsonOptions` exposes the settings the library parses with, so callers can read
+CDDA JSON the same way: `DocumentOptions` (comments and trailing commas allowed) for
+`JsonDocument`/`JsonNode`, and `Default`, a read-only `JsonSerializerOptions`.
+`CddaJsonOptions.Create()` returns a mutable copy for adding your own converters.
+
+Unit strings are read with **CDDA's own rules by default**: integer amounts, the exact
+case-sensitive symbols CDDA's reader knows for that quantity, optional spaces, and
+compound sums such as `"1 kg 500 g"`. Decimal amounts (`"1.5 kg"`), other cases
+(`"250 ML"`) and symbols CDDA lacks (`"15 m"` as a length, `"1 Wh"`) throw
+`JsonException`, as CDDA rejects them. To accept them, opt in to lenient parsing:
+
+~~~csharp
+var parser = CddaRecordParser.Create(CddaJsonOptions.Lenient);
+var mass = JsonSerializer.Deserialize<CddaMass>("\"1.5 kg\"", CddaJsonOptions.Lenient);
+~~~
+
 ### Load files or a complete directory
 
 ~~~csharp
@@ -243,8 +261,8 @@ watts. A watt cannot be accidentally interpreted as a joule.
 
 | Value type | Recognised suffixes | Normalised quantity |
 |---|---|---|
-| CddaEnergy | mJ, J, kJ, MJ, GJ, Wh, kWh | Joules |
-| CddaPower | mW, W, kW, MW | Watts |
+| CddaEnergy | mJ, J, kJ (lenient: also MJ, GJ, Wh, kWh) | Joules |
+| CddaPower | mW, W, kW (lenient: also MW) | Watts |
 
 Case-sensitive SI prefixes distinguish **mJ from MJ** and **mW from MW**.
 Bare JSON numbers remain unqualified, and explicit-unit conversions return
@@ -301,8 +319,10 @@ mod-defined values remain extensible without guessing their game semantics.
 ## Temperature, artifact effects and complete top-level ITEM coverage
 
 **CddaTemperature** is a readonly, eagerly parsed absolute-temperature value
-type. It understands C, mC, F and K (including Celsius/Fahrenheit names
-and degree-sign spellings) and normalises explicit units to degrees Celsius.
+type. Strict parsing follows CDDA: C and mC, or a string ending in a digit as
+legacy kelvin. Lenient parsing also understands F and K (including
+Celsius/Fahrenheit names and degree-sign spellings). Explicit units are
+normalised to degrees Celsius.
 Conversions and equality are dimension-aware, preserving the original
 JSON number/string spelling. Unitless values are not silently interpreted
 as Celsius; invalid suffixes raise JsonException. These formulas represent
@@ -352,10 +372,13 @@ Dimension-aware value types replace unstructured CddaScalar values where the JSO
 
 | Value type | Source units | Canonical quantity |
 |---|---|---|
-| CddaVolume | ml, L; supported singular/plural names | Millilitres |
-| CddaLength | mm, cm, m, km; supported singular/plural names | Millimetres |
-| CddaMass | mg, g, kg; supported singular/plural names | Milligrams |
-| CddaDuration | ms, s, turns, minutes, hours, days, weeks | Seconds |
+| CddaVolume | ml, L | Millilitres |
+| CddaLength | mm, cm, meter, km | Millimetres |
+| CddaMass | mg, g, kg | Milligrams |
+| CddaDuration | turns/turn/t, seconds/second/s, minutes/minute/m, hours/hour/h, days/day/d | Seconds |
+
+These are the strict (default) symbols. Lenient parsing also accepts decimals, any case,
+spelled-out singular/plural names, `m` for metres, and `ms`, `w`/`weeks` for durations.
 
 Example using loaded DTOs:
 
@@ -364,7 +387,7 @@ using OpenCatasharpData.Models;
 using OpenCatasharpData.Parsing;
 
 var item = (ItemDefinition)CddaRecordParser.Default.Parse(
-    """{"type":"ITEM","id":"mug","weight":"1.5 kg","volume":"250 ml",
+    """{"type":"ITEM","id":"mug","weight":"1 kg 500 g","volume":"250 ml",
         "longest_side":"15 cm"}""");
 
 decimal? weightInGrams = item.Weight?.Grams;       // 1500
@@ -427,10 +450,11 @@ See [coverage scanner guidance](tools/SCHEMA_COVERAGE.md) for caveats and re-bas
 
 A new opt-in CddaSourceLoader + CddaItemResolver layer preserves the original
 JSON and materialises a **separate resolved, eagerly typed** ItemDefinition.
-It handles common ITEM copy-from, numeric relative/proportional operations,
-container extend/delete, abstract templates and chained inheritance.
-Missing parents, cycles, ambiguous identities and unsupported patch shapes
-produce explicit errors instead of silently losing data.
+CddaDefinitionResolver does the same for other record types, such as materials.
+They apply copy-from with CDDA's relative, proportional, extend and delete rules,
+abstract templates and chained inheritance. Each chain resolves independently:
+missing parents, cycles, ambiguous identities and patches CDDA rejects become
+per-record diagnostics instead of silently losing data or failing the whole set.
 
 The existing raw CddaJsonLoader APIs remain unchanged. See
 [source-resolution documentation](doc/ITEM_RESOLUTION.md) for API examples,
